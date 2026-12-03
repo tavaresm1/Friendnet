@@ -43,6 +43,7 @@ trust — just the specific doors you're given a key to.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the full technical breakdown, and
 [JOINING.md](JOINING.md) for the steps to actually join.
+Open design questions and planned work are in [IDEAS.md](IDEAS.md).
 
 ## Status
 
