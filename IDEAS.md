@@ -7,6 +7,11 @@ directly.
 **Status at time of writing (2026-12-03):** design docs only. The hub is not
 deployed: `hub.tavaresm.com` has no DNS record yet.
 
+**Update (2026-12-05):** the hub *is* deployed (2026-12-04) — see 3.1. Item 1.1
+is decided. As of 2026-12-05 the hub is also *down*: EC2 reports the instance
+status check as `impaired`, its Tailscale agent has been offline ~17h and
+ports 80/443 do not answer. Recovery is pending.
+
 Priority key: **P1** = needed before anyone's real backups go over FriendNet,
 **P2** = needed soon after, **P3** = nice to have.
 
@@ -27,8 +32,38 @@ compromised hub (or its admin) could read or intercept traffic.
   leaves the owner's computer. Hosts and the hub only ever see ciphertext.
 - Treat Pangolin as access control and "no open ports", not as the privacy layer.
 
-**To decide.** One tool for everyone, or allow both? (restic: simplest CLI,
-huge ecosystem. Kopia: has a GUI, which matters for less technical friends.)
+**DECIDED (2026-12-05): allow both.** The target spec is standardized, the client
+is not. Because every target is a chrooted SFTP account (1.3, 2.1), the host side
+is byte-identical for both tools, so supporting two clients costs documentation
+effort and nothing else.
+
+- **Kopia is the documented default for friends.** It has an official GUI
+  (KopiaUI, Windows/Mac/Linux) plus built-in scheduling, retention and automatic
+  maintenance. That is what keeps a non-technical friend's backup still running
+  in six months, which is the failure mode that actually sinks this project.
+- **restic is the default for Michael's own hosts and the hub.** Single binary,
+  packaged in Debian, scriptable from Semaphore/Ansible like the rest of the
+  homelab. Much lighter (~135MB RAM per run vs ~440MB; 34MB cache vs 114MB) and
+  far faster at the integrity checks and restore tests 4.3 depends on — a full
+  read-everything `check` measured 54s against Kopia's 6m27s on the same data.
+- Neither tool is chosen for ransomware resistance; see the note below.
+
+**Consequence: append-only is not available to either tool here.** Plain SFTP
+cannot enforce it — a chrooted user can still delete files inside their own
+directory. Host-side ZFS snapshots (2.2) are therefore the real protection layer,
+and they are strictly stronger, since they sit outside the friend's credential
+entirely. If append-only is wanted later it means restic + `rest-server` with TLS
+terminating on the host, published as a raw TCP Pangolin resource (permitted by
+1.3, and it brings `--private-repos` and `--max-size` which overlap with 2.1).
+Treat that as P2, not P1.
+
+**Mandatory for Kopia users:** Kopia ships with compression **off** for file
+content — only metadata is compressed. A fresh repo stores data raw (355MB vs
+224MB for the same source in one benchmark). JOINING.md must require
+`kopia policy set --global --compression=zstd` at setup, or friends silently burn
+each other's quota (see 2.3).
+
+Versions checked 2026-12-05: restic 0.19.1, Kopia 0.23.1.
 
 ### 1.2 Fix the transport claim in ARCHITECTURE.md (P1)
 **Problem.** ARCHITECTURE.md says traffic is "WireGuard-encrypted end to end
@@ -61,6 +96,18 @@ home. Michael does **not** hold anyone's key by default.
 
 **To decide.** Offer optional escrow (e.g. the key sealed in an envelope with a
 family member), or keep it strictly "your key, your problem"?
+
+**Note, now that 1.1 allows both tools, escrow cannot be a symmetric policy:**
+- **restic** supports several passwords per repository (`restic key add`,
+  `key remove`). An escrow key can be added and later revoked without ever
+  sharing the owner's primary password. Escrow is a non-event.
+- **Kopia** allows exactly one password per repository. "Escrow" there means
+  handing someone the actual working password, with no revocation short of
+  re-creating the repository.
+
+So if escrow is offered, it is clean for restic users and a meaningfully worse
+tradeoff for Kopia users. Either accept the asymmetry and document it, or offer
+escrow only to restic users.
 
 ### 1.6 What encryption doesn't hide (P2)
 Document honestly: the host sees how much you store and when you back up; the
@@ -121,6 +168,17 @@ versions; upgrade on purpose, not automatically.
 
 **To decide.** Instance size and monthly cost ceiling; whether the hub shares
 the existing `mon-aws` box or gets its own.
+
+**DONE (2026-12-04).** Its own box, not shared with `mon-aws`: AWS EC2
+`friendnet-hub`, t4g.micro in us-east-1 with an Elastic IP, DNS
+`hub.tavaresm.com`, real Let's Encrypt cert, Pangolin + Gerbil + Traefik via the
+official installer at `/opt/pangolin` (sqlite; no redis/crowdsec/maxmind). Org
+`Tav-Net`. SSH is Tailscale-only; the security group opens only 80/443 TCP and
+51820/21820 UDP.
+
+**Open question raised by the 2026-12-05 outage:** t4g.micro is 1GB RAM running
+Docker + Pangolin + Gerbil + Traefik. If the cause turns out to be OOM, revisit
+the instance size.
 
 ### 3.2 Hub hardening (P1)
 - Admin login with 2FA; no shared admin accounts.
@@ -186,9 +244,13 @@ Michael's Tailscale (SMB, one-way: they back up to Michael).
 
 ## Suggested order
 
-1. Decide 1.1 (tool), 1.5 (escrow), 2.1 (target template), 3.1 (hub size/cost).
+1. ~~Decide 1.1 (tool)~~ — decided 2026-12-05: allow both, Kopia default for
+   friends, restic for Michael's hosts. Still to decide: 1.5 (escrow),
+   2.1 (target template), 2.2 (snapshot retention), 4.4 (leaving window),
+   5.1 (one system or two).
 2. Fix ARCHITECTURE.md (1.2) and write ENCRYPTION.md (1.1, 1.3-1.6).
-3. Deploy and harden the hub (3.1, 3.2) and its monitoring (3.3).
+3. ~~Deploy and harden the hub (3.1)~~ — hub deployed 2026-12-04 at
+   hub.tavaresm.com. Hardening (3.2) and monitoring (3.3) still outstanding.
 4. Prototype with one pair: restic -> SFTP-only account + snapshots on Archive,
    through a Pangolin resource, and confirm the hub only ever sees ciphertext.
 5. Update JOINING.md, then onboard the first friend.
