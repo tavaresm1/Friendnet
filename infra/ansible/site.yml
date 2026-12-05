@@ -1,0 +1,31 @@
+---
+- name: FriendNet hub
+  hosts: friendnet_hub
+  become: true
+
+  pre_tasks:
+    - name: Confirm we are on the expected host
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['distribution'] == 'Ubuntu'
+          - ansible_facts['architecture'] == 'aarch64'
+        fail_msg: "Unexpected host - this role set targets Ubuntu arm64 on EC2."
+
+    - name: Warn if RAM is below the post-OOM minimum
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['memtotal_mb'] | int > 1400
+        fail_msg: >-
+          Only {{ ansible_facts['memtotal_mb'] }} MB RAM. The hub OOM-killed
+          itself on t4g.micro (1 GiB). Resize to t4g.small or larger before
+          running this playbook, or the memory limits here will not fit.
+
+  roles:
+    - role: base
+      tags: [base]
+    - role: docker
+      tags: [docker]
+    - role: pangolin
+      tags: [pangolin]
+    - role: backup
+      tags: [backup]

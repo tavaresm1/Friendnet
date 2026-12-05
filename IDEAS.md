@@ -186,6 +186,21 @@ the instance size.
 - OS auto security updates; SSH only over Tailscale.
 - Pangolin database backed up nightly (encrypted) to S3.
 
+**Status 2026-12-05.** All of this is now codified in `infra/` (Terraform for
+AWS, Ansible for the host) so tav-control can re-converge or rebuild the hub.
+- Done: security group is already minimal and verified; SSH is Tailscale-only
+  with AWS SSM as the fallback door; `unattended-upgrades` is installed and
+  enabled; **nightly age-encrypted backup of all Pangolin state to S3** with
+  the private key held offline, `PutObject`-only IAM, bucket versioning and a
+  post-upload verification step.
+- Done, and the direct fix for the outage: a 2 GB swapfile, container memory
+  limits that are actually *below* host RAM (the old 2g limit on a 1 GiB host
+  could never bind), Docker log rotation, and `fwupd` + `udisks2` masked —
+  those two services were what invoked the OOM killer.
+- **Still outstanding: admin 2FA.** Nothing in the automation can set this; it
+  is a click in the Pangolin dashboard and should happen before any friend has
+  an account.
+
 ### 3.3 Hub outage behavior (P2)
 **Problem.** The hub is a single point of failure: if it's down, connections
 can't be set up and relayed traffic stops.
@@ -193,6 +208,49 @@ can't be set up and relayed traffic stops.
 **Proposal.** Accept it (backups simply retry next night), but monitor it:
 Uptime Kuma on mon-aws plus a push alert, and a documented rebuild-from-backup
 procedure.
+
+**Partly built (2026-12-05).** The 2026-12-04 outage ran for 17 hours
+unnoticed, which made this the most expensive open item in the list. Now in
+place via `infra/terraform`: three CloudWatch alarms on the hub
+(`StatusCheckFailed_Instance`, `StatusCheckFailed_System`, and a `NetworkOut`
+near-zero alarm that catches "instance looks healthy but stopped serving"), all
+firing to the existing SNS topic already subscribed to Michael's email. These
+live inside AWS, so unlike a check at home they cannot fail in the same
+breath as the thing they watch. Rebuild-from-backup is written up in
+`docs/RUNBOOK.md`. **Still outstanding:** the external Uptime Kuma monitor on
+mon-aws — Uptime Kuma has no clean REST API for creating monitors, so it
+remains a manual click.
+
+### 3.4 Hub database: SQLite is not a supported production backend (P2)
+**Problem.** The hub runs SQLite, because that is what the official installer
+chose. Pangolin's own documentation classifies SQLite as "Development or CI
+only. Not recommended for production", with PostgreSQL as the production path.
+The database is currently 1.2 MB — orgs, users, sites, resources, targets — so
+this is about vendor support and write concurrency, not scale.
+
+**Proposal.** Migrate to PostgreSQL *before* real friends onboard, not after.
+Two viable options, both keeping the database in-region:
+- A `postgres:18` container on the hub itself. Pangolin's installer already
+  supports this and its compose template includes the service. On a 2 GiB
+  t4g.small this is tight; it argues for t4g.medium (4 GiB, ~$24.53/mo).
+- RDS `db.t4g.micro` in us-east-1, roughly $13/mo, managed backups included.
+
+**Rejected: reaching back to the Postgres on tav-memory over Tailscale.** It
+works — tested 2026-12-05, 16 ms, direct connection, no subnet router needed —
+but it was rejected on two grounds. First, it inverts the threat model: 1.1
+treats the hub as semi-untrusted, and the hub is the most exposed machine we
+own, so giving it credentialed database access into the home LAN turns a hub
+compromise into a foothold on tav-memory. Second, it inverts the availability
+model: the hub exists so friends do not depend on Michael's house being up, and
+a database at home makes the hub depend on home ISP, home power, Proxmox and
+one more VM.
+
+**The real gap is not the engine, it is the backup.** As of 2026-12-05 there is
+now a nightly age-encrypted backup of all Pangolin state to S3
+(`infra/ansible/roles/backup`), which is what would actually have cost us the
+hub. Postgres can follow at leisure.
+
+**To decide.** Postgres on the hub (and resize to t4g.medium), or RDS?
 
 ---
 

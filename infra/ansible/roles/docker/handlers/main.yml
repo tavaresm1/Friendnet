@@ -1,0 +1,7 @@
+---
+# Restarting dockerd bounces the Pangolin stack - a few seconds of hub
+# downtime. Acceptable, and only happens when daemon.json actually changes.
+- name: Restart docker
+  ansible.builtin.systemd:
+    name: docker
+    state: restarted

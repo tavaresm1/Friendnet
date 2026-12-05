@@ -1,0 +1,14 @@
+[Unit]
+Description=FriendNet hub - encrypted Pangolin state backup to S3
+Documentation=https://github.com/tavaresm1/Friendnet/blob/main/docs/RUNBOOK.md
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/backup-pangolin.sh
+# Credentials come from the EC2 instance role (EC2-SSM-FriendnetHub), which has
+# PutObject only. No access keys on disk.
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=1800

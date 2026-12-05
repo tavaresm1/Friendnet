@@ -1,0 +1,7 @@
+# Copy to terraform.tfvars and adjust only if you are deviating from what is
+# live. Every variable already defaults to the deployed reality, so an empty
+# tfvars file is correct for day-to-day use.
+
+# aws_region    = "us-east-1"
+# instance_type = "t4g.small"   # do NOT drop to t4g.micro, it OOMs
+# db_backend    = "sqlite"      # "postgres" once IDEAS.md 3.4 is actioned

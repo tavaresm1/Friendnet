@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# MANAGED BY ANSIBLE - infra/ansible/roles/backup/templates/backup-pangolin.sh.j2
+#
+# Encrypted backup of every piece of Pangolin state needed to rebuild the hub:
+#   db/db.sqlite      - orgs, users, sites, resources, targets
+#   config.yml        - server secret, traefik config token, domains
+#   privateConfig.yml - installer-managed private settings
+#   key               - Gerbil's WireGuard private key (friends' tunnels depend on it)
+#   traefik/          - Traefik static + dynamic config
+#   letsencrypt/      - issued certificates and the ACME account key
+#
+# Encrypted with age to a public recipient. The private key is not on this host.
+set -Eeuo pipefail
+
+BUCKET="{{ backup_bucket }}"
+REGION="{{ backup_region }}"
+RECIPIENT_FILE="/etc/friendnet-backup.recipient"
+CFG="/opt/pangolin/config"
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+PREFIX="$(date -u +%Y/%m)"
+OBJECT="s3://${BUCKET}/${PREFIX}/friendnet-hub-${STAMP}.tar.gz.age"
+
+log() { echo "[friendnet-backup] $*"; }
+die() { echo "[friendnet-backup] ERROR: $*" >&2; exit 1; }
+
+[[ -r "$RECIPIENT_FILE" ]] || die "missing recipients file $RECIPIENT_FILE"
+[[ -d "$CFG" ]]            || die "missing $CFG - is Pangolin installed?"
+
+WORK="$(mktemp -d /tmp/friendnet-backup.XXXXXXXX)"
+trap 'rm -rf "$WORK"' EXIT
+
+# SQLite must not be copied with cp while Pangolin is writing to it. The
+# .backup command takes a consistent snapshot online, with no downtime.
+if [[ -f "$CFG/db/db.sqlite" ]]; then
+  log "snapshotting sqlite"
+  sqlite3 "$CFG/db/db.sqlite" ".backup '$WORK/db.sqlite'" \
+    || die "sqlite snapshot failed"
+  sqlite3 "$WORK/db.sqlite" "PRAGMA integrity_check;" | grep -qx "ok" \
+    || die "sqlite snapshot failed integrity_check - refusing to upload a corrupt backup"
+else
+  log "no sqlite db found (postgres backend?) - skipping db snapshot"
+fi
+
+log "collecting config state"
+tar -C "$CFG" -cf "$WORK/state.tar" \
+  --exclude='logs' \
+  --exclude='db' \
+  --warning=no-file-ignored \
+  $(cd "$CFG" && ls -1 2>/dev/null | grep -vE '^(logs|db)$' | tr '\n' ' ') \
+  || die "failed to tar config state"
+
+log "packing"
+tar -C "$WORK" -czf "$WORK/backup.tar.gz" \
+  $( [[ -f "$WORK/db.sqlite" ]] && echo db.sqlite ) state.tar \
+  || die "failed to pack archive"
+
+log "encrypting to age recipient"
+age -R "$RECIPIENT_FILE" -o "$WORK/backup.tar.gz.age" "$WORK/backup.tar.gz" \
+  || die "age encryption failed"
+
+SIZE="$(stat -c %s "$WORK/backup.tar.gz.age")"
+# A real backup of this stack is tens of KB at minimum (certs + 1.2MB sqlite).
+# Anything tiny means something went wrong and must not silently "succeed".
+[[ "$SIZE" -gt 10240 ]] || die "encrypted archive is only ${SIZE} bytes - refusing to upload"
+
+log "uploading ${SIZE} bytes to ${OBJECT}"
+aws s3 cp "$WORK/backup.tar.gz.age" "$OBJECT" \
+  --region "$REGION" --only-show-errors \
+  || die "upload failed"
+
+log "verifying the object is listed in S3"
+KEY="${PREFIX}/friendnet-hub-${STAMP}.tar.gz.age"
+aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "$KEY" \
+  --region "$REGION" --query 'Contents[0].Size' --output text 2>/dev/null \
+  | grep -qx "$SIZE" \
+  || die "uploaded object not found in S3 at expected size - treat this backup as FAILED"
+
+log "OK ${OBJECT} (${SIZE} bytes)"

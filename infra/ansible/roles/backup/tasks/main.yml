@@ -1,0 +1,116 @@
+---
+# Nightly encrypted backup of all Pangolin state to S3.
+#
+# Design: the hub encrypts to a PUBLIC age key whose private half is NOT on the
+# hub and NOT in git. So the hub can write backups it cannot read, and the IAM
+# policy grants PutObject only - no GetObject, no DeleteObject. A fully
+# compromised hub therefore cannot read backup history, alter it, or delete it.
+# This mirrors the same client-side-encryption principle FriendNet applies to
+# friends' backups (IDEAS.md 1.1).
+
+- name: Install age (pinned release, not in Ubuntu repos)
+  block:
+    - name: Check for age
+      ansible.builtin.command: age --version
+      register: age_check
+      changed_when: false
+      failed_when: false
+
+    - name: Download age
+      ansible.builtin.get_url:
+        url: "https://github.com/FiloSottile/age/releases/download/v{{ age_version }}/age-v{{ age_version }}-linux-arm64.tar.gz"
+        dest: /tmp/age.tar.gz
+        mode: "0644"
+      when: age_version not in (age_check.stdout | default(''))
+
+    - name: Unpack age
+      ansible.builtin.unarchive:
+        src: /tmp/age.tar.gz
+        dest: /tmp
+        remote_src: true
+      when: age_version not in (age_check.stdout | default(''))
+
+    - name: Install age binaries
+      ansible.builtin.copy:
+        src: "/tmp/age/{{ item }}"
+        dest: "/usr/local/bin/{{ item }}"
+        mode: "0755"
+        owner: root
+        group: root
+        remote_src: true
+      loop:
+        - age
+        - age-keygen
+      when: age_version not in (age_check.stdout | default(''))
+
+- name: Install AWS CLI v2
+  block:
+    - name: Check for aws cli
+      ansible.builtin.command: aws --version
+      register: aws_check
+      changed_when: false
+      failed_when: false
+
+    - name: Download AWS CLI v2
+      ansible.builtin.get_url:
+        url: https://awscli.amazonaws.com/awscli-exe-linux-aarch64.zip
+        dest: /tmp/awscliv2.zip
+        mode: "0644"
+      when: aws_check.rc != 0
+
+    - name: Unpack AWS CLI v2
+      ansible.builtin.unarchive:
+        src: /tmp/awscliv2.zip
+        dest: /tmp
+        remote_src: true
+      when: aws_check.rc != 0
+
+    - name: Install AWS CLI v2
+      ansible.builtin.command:
+        cmd: /tmp/aws/install --update
+      when: aws_check.rc != 0
+      changed_when: true
+
+- name: Create the age recipients file
+  ansible.builtin.copy:
+    content: "{{ backup_age_recipient }}\n"
+    dest: /etc/friendnet-backup.recipient
+    owner: root
+    group: root
+    mode: "0644"      # public key - not a secret
+
+- name: Install the backup script
+  ansible.builtin.template:
+    src: backup-pangolin.sh.j2
+    dest: /usr/local/sbin/backup-pangolin.sh
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Install the backup systemd service
+  ansible.builtin.template:
+    src: friendnet-backup.service.j2
+    dest: /etc/systemd/system/friendnet-backup.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload systemd
+
+- name: Install the backup systemd timer
+  ansible.builtin.template:
+    src: friendnet-backup.timer.j2
+    dest: /etc/systemd/system/friendnet-backup.timer
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload systemd
+
+- name: Flush handlers so the timer can be enabled
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable the nightly backup timer
+  ansible.builtin.systemd:
+    name: friendnet-backup.timer
+    enabled: true
+    state: started
+    daemon_reload: true

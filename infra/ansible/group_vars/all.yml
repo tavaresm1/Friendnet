@@ -1,0 +1,67 @@
+---
+# ---------------------------------------------------------------------------
+# FriendNet hub configuration. No secrets live in this file or anywhere else in
+# this repo - see "Secrets" in infra/README.md.
+# ---------------------------------------------------------------------------
+
+hub_fqdn: hub.tavaresm.com
+base_domain: tavaresm.com
+
+# --- container versions (pin on purpose; upgrade as a deliberate act) --------
+pangolin_image: docker.io/fosrl/pangolin:1.27.2
+gerbil_image: docker.io/fosrl/gerbil:1.6.0
+traefik_image: docker.io/traefik:v3.7.20
+
+# --- memory limits -----------------------------------------------------------
+# The whole point of these. On 2026-12-04 the Pangolin container had a 2g limit
+# on a 1 GiB host, so the limit could never bind and the kernel OOM-killer took
+# the host down instead of Docker capping the container. These values must stay
+# comfortably BELOW total RAM or they are decorative.
+# Host is t4g.small = 2 GiB. Sum of limits below is 1.25 GiB, leaving headroom
+# for the kernel, tailscaled, dockerd and journald.
+pangolin_mem_limit: 768m
+pangolin_mem_reservation: 256m
+gerbil_mem_limit: 256m
+traefik_mem_limit: 256m
+
+# --- swap --------------------------------------------------------------------
+# Converts "OOM kill" into "briefly slow". Sized at 1x RAM.
+swap_file_path: /swapfile
+swap_file_size_mb: 2048
+swappiness: 10
+
+# --- services to remove from the box ----------------------------------------
+# fwupd (firmware updater) and udisks2 (removable disk manager) are useless on
+# a headless EC2 instance AND were the two services that actually invoked the
+# OOM killer on 2026-12-04. Masking them removes the trigger.
+masked_services:
+  - fwupd.service
+  - fwupd-refresh.service
+  - fwupd-refresh.timer
+  - udisks2.service
+
+# --- docker logging ----------------------------------------------------------
+docker_log_max_size: 10m
+docker_log_max_file: 3
+
+# --- journald ----------------------------------------------------------------
+journald_max_use: 200M
+
+# --- backups -----------------------------------------------------------------
+backup_bucket: friendnet-hub-backups-388285581905
+backup_region: us-east-1
+backup_hour: "03:17"          # UTC, odd minute to dodge the thundering herd
+age_version: "1.4.0"
+awscli_version: "2"
+
+# PUBLIC key only. The matching private key is NOT on the hub and NOT in git -
+# it lives in Michael's password manager. That means the hub can write backups
+# it cannot itself read, so a compromised hub cannot decrypt backup history.
+# Classic X25519 recipient (not post-quantum) chosen for long-term
+# decryptability by any age build.
+backup_age_recipient: "age1uw2ge3hnnk2vuh2vxk0qq449x8kgcd2s9xydeh5mwj35800fyfvsz02smj"
+
+# --- database ----------------------------------------------------------------
+# "sqlite" is what runs today. Pangolin's own docs class SQLite as
+# development/CI only; postgres is the eventual target (IDEAS.md 3.4).
+db_backend: sqlite
