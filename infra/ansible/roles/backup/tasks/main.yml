@@ -22,14 +22,18 @@
         url: "https://github.com/FiloSottile/age/releases/download/v{{ age_version }}/age-v{{ age_version }}-linux-arm64.tar.gz"
         dest: /tmp/age.tar.gz
         mode: "0644"
-      when: age_version not in (age_check.stdout | default(''))
+      when:
+        - age_version not in (age_check.stdout | default(''))
+        - not ansible_check_mode
 
     - name: Unpack age
       ansible.builtin.unarchive:
         src: /tmp/age.tar.gz
         dest: /tmp
         remote_src: true
-      when: age_version not in (age_check.stdout | default(''))
+      when:
+        - age_version not in (age_check.stdout | default(''))
+        - not ansible_check_mode
 
     - name: Install age binaries
       ansible.builtin.copy:
@@ -42,7 +46,9 @@
       loop:
         - age
         - age-keygen
-      when: age_version not in (age_check.stdout | default(''))
+      when:
+        - age_version not in (age_check.stdout | default(''))
+        - not ansible_check_mode
 
 - name: Install AWS CLI v2
   block:
@@ -58,19 +64,25 @@
         url: https://awscli.amazonaws.com/awscli-exe-linux-aarch64.zip
         dest: /tmp/awscliv2.zip
         mode: "0644"
-      when: aws_check.rc != 0
+      when:
+        - aws_check.rc != 0
+        - not ansible_check_mode
 
     - name: Unpack AWS CLI v2
       ansible.builtin.unarchive:
         src: /tmp/awscliv2.zip
         dest: /tmp
         remote_src: true
-      when: aws_check.rc != 0
+      when:
+        - aws_check.rc != 0
+        - not ansible_check_mode
 
     - name: Install AWS CLI v2
       ansible.builtin.command:
         cmd: /tmp/aws/install --update
-      when: aws_check.rc != 0
+      when:
+        - aws_check.rc != 0
+        - not ansible_check_mode
       changed_when: true
 
 - name: Create the age recipients file
