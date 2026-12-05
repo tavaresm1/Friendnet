@@ -128,3 +128,6 @@
     enabled: true
     state: started
     daemon_reload: true
+  # Under --check the unit file above was never written, so systemd cannot see
+  # the timer yet and this would hard-fail the dry run.
+  when: not ansible_check_mode
