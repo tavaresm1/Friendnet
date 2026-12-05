@@ -56,6 +56,7 @@
   retries: 20
   delay: 6
   changed_when: false
+  check_mode: false   # read-only probe; must actually run on a dry run
 
 - name: Verify the memory limit actually bound
   ansible.builtin.shell:
@@ -65,8 +66,11 @@
     executable: /bin/bash
   register: pangolin_mem
   changed_when: false
+  check_mode: false
+  when: not ansible_check_mode   # the new limit is not applied during --check
 
 - name: Assert the limit is non-zero and below total RAM
+  when: not ansible_check_mode
   ansible.builtin.assert:
     that:
       - pangolin_mem.stdout | int > 0

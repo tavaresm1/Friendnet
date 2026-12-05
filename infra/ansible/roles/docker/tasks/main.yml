@@ -4,6 +4,7 @@
   register: docker_version
   changed_when: false
   failed_when: docker_version.rc != 0
+  check_mode: false   # read-only probe
 
 - name: Ensure /etc/docker exists
   ansible.builtin.file:
