@@ -49,6 +49,10 @@
     owner: root
     group: root
     mode: "0600"
+  # In check mode the fallocate above is skipped (command modules are not
+  # check-capable), so the file genuinely does not exist yet and this task
+  # would hard-fail on a dry run. Skip it in that specific case only.
+  when: swap_stat.stat.exists or not ansible_check_mode
 
 - name: Format swap file
   ansible.builtin.command:
