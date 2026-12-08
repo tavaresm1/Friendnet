@@ -11,18 +11,20 @@ base_domain: tavaresm.com
 pangolin_image: docker.io/fosrl/pangolin:1.27.2
 gerbil_image: docker.io/fosrl/gerbil:1.6.0
 traefik_image: docker.io/traefik:v3.7.20
+crowdsec_image: docker.io/crowdsecurity/crowdsec:v1.6.3
 
 # --- memory limits -----------------------------------------------------------
 # The whole point of these. On 2026-12-04 the Pangolin container had a 2g limit
 # on a 1 GiB host, so the limit could never bind and the kernel OOM-killer took
 # the host down instead of Docker capping the container. These values must stay
 # comfortably BELOW total RAM or they are decorative.
-# Host is t4g.small = 2 GiB. Sum of limits below is 1.25 GiB, leaving headroom
+# Host is t4g.small = 2 GiB. Sum of limits below is ~1.44 GiB, leaving headroom
 # for the kernel, tailscaled, dockerd and journald.
 pangolin_mem_limit: 768m
 pangolin_mem_reservation: 256m
 gerbil_mem_limit: 256m
 traefik_mem_limit: 256m
+crowdsec_mem_limit: 192m
 
 # --- swap --------------------------------------------------------------------
 # Converts "OOM kill" into "briefly slow". Sized at 1x RAM.

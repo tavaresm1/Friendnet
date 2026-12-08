@@ -38,11 +38,63 @@
     backup: true
   register: compose_file
 
+# traefik_config.yml is Pangolin-generated STATE (holds the per-install
+# traefik-config bearer token), so it is NOT fully templated like the compose
+# file - we surgically insert just the accessLog block instead.
+- name: Enable Traefik JSON access logging
+  ansible.builtin.blockinfile:
+    path: /opt/pangolin/config/traefik/traefik_config.yml
+    marker: "# {mark} ANSIBLE MANAGED BLOCK - accessLog (2026-12-08, traffic visibility)"
+    insertbefore: '^certificatesResolvers:'
+    block: |
+      accessLog:
+        filePath: "/var/log/traefik/access.log"
+        format: json
+        bufferingSize: 100
+    backup: true
+  register: traefik_accesslog
+
+- name: Ensure CrowdSec config/data directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - /opt/pangolin/config/crowdsec/config
+    - /opt/pangolin/config/crowdsec/data
+
+- name: Deploy CrowdSec log acquisition config
+  ansible.builtin.copy:
+    dest: /opt/pangolin/config/crowdsec/config/acquis.yaml
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # MANAGED BY ANSIBLE - infra/ansible/roles/pangolin/tasks/main.yml
+      filenames:
+        - /var/log/traefik/access.log
+      labels:
+        type: traefik
+  register: crowdsec_acquis
+
 - name: Apply the compose file
   ansible.builtin.command:
     cmd: docker compose up -d --remove-orphans
     chdir: /opt/pangolin
-  when: compose_file.changed
+  when: compose_file.changed or traefik_accesslog.changed or crowdsec_acquis.changed
+  changed_when: true
+
+# docker compose up -d only recreates a service whose OWN definition changed.
+# traefik_config.yml is a read-only bind mount, so editing it never changes
+# the compose service hash - Traefik must be explicitly restarted to re-read
+# it, regardless of whether other services also changed this run.
+- name: Restart Traefik to pick up access log config
+  ansible.builtin.command:
+    cmd: docker compose restart traefik
+    chdir: /opt/pangolin
+  when: traefik_accesslog.changed
   changed_when: true
 
 - name: Wait for Pangolin to report healthy

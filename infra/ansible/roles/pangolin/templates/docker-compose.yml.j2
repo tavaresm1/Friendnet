@@ -72,6 +72,26 @@ services:
       - ./config/letsencrypt:/letsencrypt
       - ./config/traefik/logs:/var/log/traefik
 
+  # NEW 2026-12-08: local behavioral detection on the public-facing EIP.
+  # Reads Traefik's JSON access log (enabled by the security role) and flags
+  # scanning/brute-force/CVE-probe patterns. Deliberately NOT paired with a
+  # firewall bouncer yet - detection only, so a bad rule can't lock out
+  # legitimate traffic on this Tailscale-only-admin box. See IDEAS.md.
+  crowdsec:
+    image: {{ crowdsec_image }}
+    container_name: crowdsec
+    restart: unless-stopped
+    environment:
+      COLLECTIONS: "crowdsecurity/traefik crowdsecurity/http-cve crowdsecurity/base-http-scenarios"
+    volumes:
+      - ./config/crowdsec/config:/etc/crowdsec
+      - ./config/crowdsec/data:/var/lib/crowdsec/data
+      - ./config/traefik/logs:/var/log/traefik:ro
+    deploy:
+      resources:
+        limits:
+          memory: {{ crowdsec_mem_limit }}
+
 networks:
   default:
     driver: bridge

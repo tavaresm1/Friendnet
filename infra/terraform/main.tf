@@ -308,3 +308,82 @@ resource "aws_cloudwatch_metric_alarm" "network_silent" {
   ok_actions          = [var.alert_topic_arn]
   tags                = { Project = "Friendnet" }
 }
+
+# ---------------------------------------------------------------------------
+# Traffic visibility (NEW, 2026-12-08)
+# ---------------------------------------------------------------------------
+# The hub's EIP is internet-facing (80/443 open to 0.0.0.0/0) and until now
+# nothing recorded what hit it. Two layers: network-level (Flow Logs, who/
+# what port/accept-reject, no payload) and account-level threat detection
+# (GuardDuty). App-level (Traefik access log) and active IPS (CrowdSec) are
+# handled by Ansible, not Terraform - see infra/ansible/roles/pangolin and
+# roles/crowdsec.
+
+resource "aws_cloudwatch_log_group" "flow_logs" {
+  name              = "/friendnet/vpc-flow-logs"
+  retention_in_days = 30
+  tags              = { Project = "Friendnet" }
+}
+
+resource "aws_iam_role" "flow_logs" {
+  name = "friendnet-hub-flow-logs"
+  path = "/"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "vpc-flow-logs.amazonaws.com" }
+      Action    = "sts:AssumeRole"
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "flow_logs" {
+  name = "friendnet-hub-flow-logs-delivery"
+  role = aws_iam_role.flow_logs.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid    = "DeliverFlowLogs"
+      Effect = "Allow"
+      Action = [
+        "logs:CreateLogGroup",
+        "logs:CreateLogStream",
+        "logs:PutLogEvents",
+        "logs:DescribeLogGroups",
+        "logs:DescribeLogStreams"
+      ]
+      Resource = "${aws_cloudwatch_log_group.flow_logs.arn}:*"
+    }]
+  })
+}
+
+# Scoped to the hub's own ENI, not the whole VPC/subnet - this is a
+# single-purpose hub, not shared infra.
+resource "aws_flow_log" "hub" {
+  eni_id                   = aws_instance.hub.primary_network_interface_id
+  traffic_type             = "ALL"
+  log_destination_type     = "cloud-watch-logs"
+  log_destination          = aws_cloudwatch_log_group.flow_logs.arn
+  iam_role_arn             = aws_iam_role.flow_logs.arn
+  max_aggregation_interval = 60
+
+  tags = { Name = "friendnet-hub-flow-log", Project = "Friendnet" }
+}
+
+# ---------------------------------------------------------------------------
+# GuardDuty (NEW, 2026-12-08)
+# ---------------------------------------------------------------------------
+# Account/region-level threat detection. There was no detector at all before
+# this - analyzes VPC Flow Logs + DNS query logs for the account, so it covers
+# the hub automatically once the detector exists, no per-resource wiring.
+
+resource "aws_guardduty_detector" "main" {
+  enable                       = true
+  finding_publishing_frequency = "FIFTEEN_MINUTES"
+
+  tags = { Project = "Friendnet" }
+}
+
