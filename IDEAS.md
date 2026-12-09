@@ -306,7 +306,10 @@ Michael's Tailscale (SMB, one-way: they back up to Michael).
    friends, restic for Michael's hosts. Still to decide: 1.5 (escrow),
    2.1 (target template), 2.2 (snapshot retention), 4.4 (leaving window),
    5.1 (one system or two).
-2. Fix ARCHITECTURE.md (1.2) and write ENCRYPTION.md (1.1, 1.3-1.6).
+2. ~~Fix ARCHITECTURE.md (1.2)~~ — corrected 2026-12-09: it no longer claims
+   WireGuard end-to-end; it now documents the real design (client-side
+   restic/Kopia encryption, chrooted SFTP targets, host-side snapshots).
+   ENCRYPTION.md itself (1.1, 1.3-1.6 detail) is still to write.
 3. ~~Deploy and harden the hub (3.1)~~ — hub deployed 2026-12-04 at
    hub.tavaresm.com. Hardening (3.2) and monitoring (3.3) still outstanding.
 4. Prototype with one pair: restic -> SFTP-only account + snapshots on Archive,
