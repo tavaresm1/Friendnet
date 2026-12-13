@@ -69,6 +69,18 @@ Just tell me, or stop the `newt` container on your end (`docker compose down`)
 — either one disconnects you. I can also revoke your access from the Hub
 dashboard instantly if needed, no changes required on your side.
 
+## Troubleshooting
+
+**Error: `unsupported protocol scheme ""` / `failed to get token`**
+
+This means the `PANGOLIN_ENDPOINT` value is missing its `https://` prefix —
+e.g. it was entered as just `hub.tavaresm.com` instead of
+`https://hub.tavaresm.com`. Newt needs the *full URL*, not just the domain.
+Fix the environment variable to include `https://` at the start and restart
+the container. (This never reaches the Hub at all — it fails on your end
+before any connection is attempted, so there's nothing for us to see or fix
+on our side.)
+
 ## Questions / trust
 
 The Hub (`hub.tavaresm.com`) is run and administered by me (Michael). It's
