@@ -1,0 +1,29 @@
+# MANAGED BY ANSIBLE - infra/ansible/roles/storageadmin/templates/docker-compose.yml.j2
+name: storageadmin
+services:
+  storageadmin:
+    build: ./app
+    container_name: storageadmin
+    restart: unless-stopped
+    environment:
+      STORAGEADMIN_DB: /data/storageadmin.sqlite
+      STORAGEADMIN_ADMIN_TOKEN: "{{ admin_token }}"
+      STORAGEADMIN_SESSION_SECRET: "{{ session_secret }}"
+      PANGOLIN_API_KEY: "{{ pangolin_api_key }}"
+      PANGOLIN_ORG_ID: "{{ pangolin_org_id }}"
+      PANGOLIN_BASE: "http://pangolin:3003/v1"
+      STORAGEADMIN_PUBLIC_URL: "https://{{ hub_fqdn }}/storageadmin"
+      NTFY_URL: "{{ storageadmin_ntfy_url | default('') }}"
+    volumes:
+      - ./data:/data
+    deploy:
+      resources:
+        limits:
+          memory: {{ storageadmin_mem_limit }}
+    networks:
+      default: {}
+
+networks:
+  default:
+    name: pangolin_frontend
+    external: true

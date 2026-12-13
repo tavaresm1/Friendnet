@@ -1,0 +1,173 @@
+---
+# Deploys the storageadmin app: FriendNet host-offer signup + admin UI.
+# Lives in its own docker-compose project but shares pangolin's network so it
+# can reach the Pangolin API directly at http://pangolin:3001. Secrets
+# (admin token, Pangolin API key) are STATE, not templated - same convention
+# as Pangolin's own generated secrets. This role creates the directory and
+# fails loudly if they're missing rather than silently running insecure.
+
+- name: Ensure storageadmin directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - /opt/storageadmin
+    - /opt/storageadmin/data
+    - /opt/storageadmin/secrets
+
+- name: Copy storageadmin app source
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../apps/storageadmin/{{ item }}"
+    dest: /opt/storageadmin/app/
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - app.py
+    - requirements.txt
+    - Dockerfile
+
+- name: Copy storageadmin templates
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../apps/storageadmin/templates/"
+    dest: /opt/storageadmin/app/templates/
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Check for the admin token secret
+  ansible.builtin.stat:
+    path: /opt/storageadmin/secrets/admin_token
+  register: admin_token_file
+
+- name: Generate an admin token if one doesn't exist yet
+  ansible.builtin.shell:
+    cmd: set -o pipefail && openssl rand -hex 24 > /opt/storageadmin/secrets/admin_token && chmod 600 /opt/storageadmin/secrets/admin_token
+    executable: /bin/bash
+  when: not admin_token_file.stat.exists and not ansible_check_mode
+  changed_when: true
+
+- name: Check for the Flask session secret
+  ansible.builtin.stat:
+    path: /opt/storageadmin/secrets/session_secret
+  register: session_secret_file
+
+# Must be persisted, not generated at app import time: gunicorn runs 2
+# worker PROCESSES, and a random fallback generated per-process means a
+# session cookie signed by worker A fails verification on worker B -
+# every other request 403s with "Form expired" (seen live 2026-12-13).
+- name: Generate a Flask session secret if one doesn't exist yet
+  ansible.builtin.shell:
+    cmd: set -o pipefail && openssl rand -hex 32 > /opt/storageadmin/secrets/session_secret && chmod 600 /opt/storageadmin/secrets/session_secret
+    executable: /bin/bash
+  when: not session_secret_file.stat.exists and not ansible_check_mode
+  changed_when: true
+
+- name: Check for the Pangolin API key secret
+  ansible.builtin.stat:
+    path: /opt/storageadmin/secrets/pangolin_api_key
+  register: pangolin_key_file
+
+- name: Fail clearly if the Pangolin API key is missing
+  ansible.builtin.fail:
+    msg: >-
+      /opt/storageadmin/secrets/pangolin_api_key is missing. Create a Pangolin
+      API key (Org Settings > API Keys, scoped to Site create/list) via the
+      dashboard - this cannot be automated, the dashboard login requires 2FA
+      on purpose - then: echo '<key>' | sudo tee /opt/storageadmin/secrets/pangolin_api_key
+      && sudo chmod 600 /opt/storageadmin/secrets/pangolin_api_key
+  when: not pangolin_key_file.stat.exists
+
+- name: Read the admin token
+  ansible.builtin.slurp:
+    src: /opt/storageadmin/secrets/admin_token
+  register: admin_token_raw
+
+- name: Read the Flask session secret
+  ansible.builtin.slurp:
+    src: /opt/storageadmin/secrets/session_secret
+  register: session_secret_raw
+
+- name: Read the Pangolin API key
+  ansible.builtin.slurp:
+    src: /opt/storageadmin/secrets/pangolin_api_key
+  register: pangolin_key_raw
+
+- name: Deploy storageadmin docker-compose.yml
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: /opt/storageadmin/docker-compose.yml
+    owner: root
+    group: root
+    mode: "0600"            # contains secrets via env_file-style inline env, keep it tight
+    backup: true
+  vars:
+    admin_token: "{{ admin_token_raw.content | b64decode | trim }}"
+    session_secret: "{{ session_secret_raw.content | b64decode | trim }}"
+    pangolin_api_key: "{{ pangolin_key_raw.content | b64decode | trim }}"
+  register: storageadmin_compose
+
+- name: Build and start storageadmin
+  ansible.builtin.command:
+    cmd: docker compose up -d --build --remove-orphans
+    chdir: /opt/storageadmin
+  when: storageadmin_compose.changed
+  changed_when: true
+
+- name: Add the Traefik route for /storageadmin
+  ansible.builtin.blockinfile:
+    path: /opt/pangolin/config/traefik/dynamic_config.yml
+    marker: "    # {mark} ANSIBLE MANAGED BLOCK - storageadmin router/service (2026-12)"
+    insertafter: '^  routers:'
+    block: |2
+          storageadmin-router:
+            rule: "Host(`{{ hub_fqdn }}`) && PathPrefix(`/storageadmin`)"
+            service: storageadmin-service
+            entryPoints:
+              - websecure
+            middlewares:
+              - badger
+            tls:
+              certResolver: letsencrypt
+  register: traefik_route
+
+- name: Add the storageadmin service to the same Traefik dynamic config
+  ansible.builtin.blockinfile:
+    path: /opt/pangolin/config/traefik/dynamic_config.yml
+    marker: "    # {mark} ANSIBLE MANAGED BLOCK - storageadmin service def (2026-12)"
+    insertafter: '^  services:'
+    block: |2
+          storageadmin-service:
+            loadBalancer:
+              servers:
+                - url: "http://storageadmin:8080"
+  register: traefik_service
+
+- name: Exclude /storageadmin from the Next.js catch-all router
+  ansible.builtin.lineinfile:
+    path: /opt/pangolin/config/traefik/dynamic_config.yml
+    regexp: '^(\s*rule: "Host\(`{{ hub_fqdn }}`\) && !PathPrefix\(`/api/v1`\))"$'
+    line: '      rule: "Host(`{{ hub_fqdn }}`) && !PathPrefix(`/api/v1`) && !PathPrefix(`/storageadmin`)"'
+    backrefs: true
+  register: traefik_exclude
+
+# Traefik's file provider watches this file and hot-reloads automatically;
+# no container restart needed. Give it a moment and verify.
+- name: Wait for Traefik to pick up the new dynamic config
+  ansible.builtin.pause:
+    seconds: 3
+  when: traefik_route.changed or traefik_service.changed or traefik_exclude.changed
+
+- name: Verify /storageadmin answers
+  ansible.builtin.uri:
+    url: "https://{{ hub_fqdn }}/storageadmin/healthz"
+    status_code: 200
+    validate_certs: true
+  register: storageadmin_health
+  retries: 5
+  delay: 3
+  until: storageadmin_health.status == 200
+  check_mode: false

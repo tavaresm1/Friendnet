@@ -27,5 +27,7 @@
       tags: [docker]
     - role: pangolin
       tags: [pangolin]
+    - role: storageadmin
+      tags: [storageadmin]
     - role: backup
       tags: [backup]

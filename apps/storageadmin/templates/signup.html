@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Offer storage - FriendNet{% endblock %}
+{% block body %}
+<h1>Offer storage on FriendNet</h1>
+<p>Thanks for helping a friend keep an offsite backup. This takes a couple minutes -
+  we'll ask what you have, then walk you through connecting it.</p>
+
+{% if submitted %}
+  <div class="ok">
+    <strong>Thanks!</strong> We've got your offer (#{{ submitted }}). We'll review it and
+    follow up by email with the next steps to connect your storage.
+  </div>
+{% else %}
+  {% if errors %}
+    <div class="errors">
+      <strong>Please fix:</strong>
+      <ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>
+    </div>
+  {% endif %}
+  <form method="post">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+
+    <label for="name">Your name</label>
+    <input type="text" id="name" name="name" value="{{ form.name }}" required>
+
+    <label for="email">Email</label>
+    <input type="email" id="email" name="email" value="{{ form.email }}" required>
+
+    <label for="storage_type">What is your storage?</label>
+    <select id="storage_type" name="storage_type">
+      {% for val, label in storage_types %}
+        <option value="{{ val }}" {% if form.storage_type == val %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+
+    <label for="capacity_gb">How much space can you offer, in total? (GB)</label>
+    <input type="number" id="capacity_gb" name="capacity_gb" value="{{ form.capacity_gb }}" min="1" required>
+
+    <label for="max_per_requester_gb">Max you'd give to any single requester? (GB)</label>
+    <input type="number" id="max_per_requester_gb" name="max_per_requester_gb"
+           value="{{ form.max_per_requester_gb }}" min="1" required>
+
+    <label for="notes">Anything else we should know? (upload speed, always-on or not, etc. - optional)</label>
+    <textarea id="notes" name="notes" rows="3">{{ form.notes }}</textarea>
+
+    <button type="submit">Submit offer</button>
+  </form>
+{% endif %}
+{% endblock %}

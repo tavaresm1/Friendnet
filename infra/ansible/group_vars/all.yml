@@ -67,3 +67,10 @@ backup_age_recipient: "age1uw2ge3hnnk2vuh2vxk0qq449x8kgcd2s9xydeh5mwj35800fyfvsz
 # "sqlite" is what runs today. Pangolin's own docs class SQLite as
 # development/CI only; postgres is the eventual target (IDEAS.md 3.4).
 db_backend: sqlite
+
+# --- storageadmin (friend host-offer signup + Pangolin provisioning) ---------
+pangolin_org_id: tav-net
+storageadmin_mem_limit: 128m
+# ntfy topics need no pre-creation; subscribe to 'friendnet-storage' on the
+# mon-aws ntfy instance to get push notifications on new offers.
+storageadmin_ntfy_url: "http://100.83.99.80:8080/friendnet-storage"

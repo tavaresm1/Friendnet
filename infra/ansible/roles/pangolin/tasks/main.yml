@@ -79,11 +79,35 @@
         type: traefik
   register: crowdsec_acquis
 
+# config.yml is Pangolin-generated STATE (holds server.secret, traefik token)
+# so it is not fully templated - same surgical approach as the accessLog
+# block. enable_integration_api turns on Pangolin's key-authenticated
+# automation API (server, port 3003, internal-docker-network only - never
+# published to Traefik/the internet) that storageadmin needs to create
+# Sites/Resources programmatically.
+- name: Enable Pangolin's Integration API flag
+  ansible.builtin.lineinfile:
+    path: /opt/pangolin/config/config.yml
+    insertafter: '^flags:'
+    line: "    enable_integration_api: true"
+    regexp: '^\s*enable_integration_api:'
+  register: pangolin_integration_flag
+
 - name: Apply the compose file
   ansible.builtin.command:
     cmd: docker compose up -d --remove-orphans
     chdir: /opt/pangolin
   when: compose_file.changed or traefik_accesslog.changed or crowdsec_acquis.changed
+  changed_when: true
+
+# config.yml is read at process start, not watched for changes - pangolin
+# needs an actual restart (not just `up -d`, since its own compose service
+# definition didn't change) to pick up enable_integration_api.
+- name: Restart Pangolin to pick up config.yml changes
+  ansible.builtin.command:
+    cmd: docker compose restart pangolin
+    chdir: /opt/pangolin
+  when: pangolin_integration_flag.changed
   changed_when: true
 
 # docker compose up -d only recreates a service whose OWN definition changed.

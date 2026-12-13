@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Admin - FriendNet Storage Offers{% endblock %}
+{% block body %}
+<h1>Storage offers</h1>
+<table>
+  <tr><th>#</th><th>Name</th><th>Type</th><th>Capacity</th><th>Max/req</th><th>Status</th><th>Submitted</th><th></th></tr>
+  {% for o in offers %}
+  <tr>
+    <td>{{ o.id }}</td>
+    <td>{{ o.name }}<br><small>{{ o.email }}</small>{% if o.notes %}<br><small><em>{{ o.notes }}</em></small>{% endif %}</td>
+    <td>{{ storage_types.get(o.storage_type, o.storage_type) }}</td>
+    <td>{{ o.capacity_gb }} GB</td>
+    <td>{{ o.max_per_requester_gb }} GB</td>
+    <td><span class="pill {{ o.status }}">{{ o.status }}</span>
+      {% if o.admin_notes %}<br><small>{{ o.admin_notes }}</small>{% endif %}</td>
+    <td>{{ o.created_at[:10] }}</td>
+    <td>
+      {% if o.status == 'new' %}
+        <form class="inline" method="post" action="/storageadmin/admin/{{ o.id }}/approve">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+          <button type="submit">Approve &amp; provision</button>
+        </form>
+        <form class="inline" method="post" action="/storageadmin/admin/{{ o.id }}/decline">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+          <button type="submit" class="danger">Decline</button>
+        </form>
+      {% elif o.status == 'approved' %}
+        <a href="/storageadmin/admin/{{ o.id }}/connect">View connect instructions</a>
+      {% elif o.status == 'connected' %}
+        <a href="/storageadmin/admin/{{ o.id }}/connect">View details</a>
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+{% endblock %}

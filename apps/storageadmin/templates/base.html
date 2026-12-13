@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}FriendNet Storage{% endblock %}</title>
+  <style>
+    body { font-family: -apple-system, system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; color: #1a1a1a; }
+    h1 { font-size: 1.4rem; }
+    label { display: block; margin-top: 1rem; font-weight: 600; font-size: 0.9rem; }
+    input, select, textarea { width: 100%; padding: 0.5rem; margin-top: 0.25rem; box-sizing: border-box; font-size: 1rem; border: 1px solid #ccc; border-radius: 6px; }
+    button { margin-top: 1.5rem; padding: 0.6rem 1.2rem; background: #2563eb; color: white; border: none; border-radius: 6px; font-size: 1rem; cursor: pointer; }
+    button.danger { background: #dc2626; }
+    button.secondary { background: #6b7280; }
+    .errors { background: #fee2e2; border: 1px solid #fca5a5; padding: 0.75rem; border-radius: 6px; margin-top: 1rem; }
+    .ok { background: #dcfce7; border: 1px solid #86efac; padding: 0.75rem; border-radius: 6px; margin-top: 1rem; }
+    table { width: 100%; border-collapse: collapse; margin-top: 1rem; font-size: 0.9rem; }
+    th, td { text-align: left; padding: 0.5rem; border-bottom: 1px solid #e5e7eb; vertical-align: top; }
+    .pill { display: inline-block; padding: 0.15rem 0.5rem; border-radius: 999px; font-size: 0.75rem; font-weight: 600; }
+    .pill.new { background: #fef3c7; color: #92400e; }
+    .pill.approved { background: #dbeafe; color: #1e40af; }
+    .pill.connected { background: #dcfce7; color: #166534; }
+    .pill.declined { background: #f3f4f6; color: #6b7280; }
+    pre { background: #0f172a; color: #e2e8f0; padding: 1rem; border-radius: 6px; overflow-x: auto; white-space: pre-wrap; }
+    form.inline { display: inline; }
+  </style>
+</head>
+<body>
+  {% block body %}{% endblock %}
+</body>
+</html>
