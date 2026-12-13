@@ -261,6 +261,29 @@ hub. Postgres can follow at leisure.
 signup/onboarding page, a welcome email with step-by-step instructions, and push
 alerts to Michael when someone joins or connects.
 
+**Built 2026-12-13 (host/offer side only):** `hub.tavaresm.com/storageadmin` -
+public signup form (storage type, total capacity, max per requester), admin
+review at `/storageadmin/admin` (token-gated). On approve, it calls Pangolin's
+Integration API to create a real Site and hands back a ready-to-send,
+OS-specific install snippet (TrueNAS/Synology/QNAP/generic Linux/Windows).
+Code in `apps/storageadmin`, deployed by `infra/ansible/roles/storageadmin`.
+Verified live end-to-end with a real Pangolin site creation.
+
+**Still open:**
+- The **seeker side** (someone asking to receive storage) - not built yet.
+- **Matching** seekers to offers - manual for now by design (small friend
+  group), no algorithm needed yet.
+- **Welcome email automation** - admin currently copies the install snippet
+  by hand; mailer.py from tav-newuser could be reused.
+- Pangolin's Integration API key as currently scoped (dashboard-created) has
+  createSite/getSite but not deleteSite (confirmed via a live 401) - correct
+  least-privilege, but cleanup of mistaken test sites is manual via the
+  dashboard.
+- This onboards a friend onto FriendNet (Newt/Pangolin connectivity) but does
+  **not** set up the actual SFTP backup target on their box - that's 2.1,
+  still unbuilt, and is the real remaining prerequisite before anyone's real
+  backups can flow.
+
 ### 4.2 Friends without Docker (P2)
 **Problem.** JOINING.md assumes an always-on Docker box.
 
