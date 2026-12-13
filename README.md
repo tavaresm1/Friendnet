@@ -45,6 +45,43 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the full technical breakdown, and
 [JOINING.md](JOINING.md) for the steps to actually join.
 Open design questions and planned work are in [IDEAS.md](IDEAS.md).
 
+## Signing up
+
+There are two signup paths — offering storage, and requesting storage. Both
+start at the same place: **https://hub.tavaresm.com/storageadmin**.
+
+### Offering storage (host)
+
+1. Go to `hub.tavaresm.com/storageadmin` and fill out the offer form: what
+   kind of storage you have (TrueNAS, Synology, QNAP, generic Linux/Docker,
+   Windows, etc.), how much space you can give, and a max per requester.
+2. Your offer is stored and shows up on the admin review page.
+3. The admin (me) reviews and approves it.
+4. On approval, a Pangolin site is created for you automatically, and you get
+   a real email with your personal connect snippet (a single Docker command,
+   or app-store/GUI steps if you're on TrueNAS/Synology/QNAP/Windows).
+5. You run that snippet. It's an outbound-only connector (`Newt`) — no ports
+   to open, nothing exposed on your network.
+6. **(WIP)** Once you're connected, the admin manually matches you with a
+   specific person requesting storage and grants them access to one folder
+   on your box only (see §2.1 in [IDEAS.md](IDEAS.md)). The Pangolin-side
+   mechanism for this (a scoped, private connection visible only to that one
+   person) is built and tested, but there's no admin UI for it yet, and the
+   actual SFTP account/container setup on your box is still manual
+   instructions from the admin, not yet automated or emailed.
+
+### Requesting storage (seeker)
+
+1. **(WIP)** There's no signup form for this yet — for now, requesting
+   storage means contacting the admin directly, who manually matches you to
+   a connected host's offer.
+2. **(WIP)** Once matched, you'd need to install a lightweight connector of
+   your own (`Olm`, Pangolin's client-only connector) to reach the specific
+   storage you were granted — the setup instructions and email for this
+   don't exist yet.
+3. **(WIP)** No tracking table or admin UI for grants (who's been matched to
+   whom, how much space, status) exists yet — this is the next planned build.
+
 ## Status
 
 This is a personal project, currently being set up. Not affiliated with the
