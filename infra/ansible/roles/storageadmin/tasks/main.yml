@@ -29,6 +29,7 @@
     - app.py
     - requirements.txt
     - Dockerfile
+  register: storageadmin_app_source
 
 - name: Copy storageadmin templates
   ansible.builtin.copy:
@@ -37,6 +38,7 @@
     owner: root
     group: root
     mode: "0644"
+  register: storageadmin_app_templates
 
 - name: Check for the admin token secret
   ansible.builtin.stat:
@@ -136,7 +138,10 @@
   ansible.builtin.command:
     cmd: docker compose up -d --build --remove-orphans
     chdir: /opt/storageadmin
-  when: storageadmin_compose.changed
+  when: >-
+    storageadmin_compose.changed or
+    storageadmin_app_source.changed or
+    storageadmin_app_templates.changed
   changed_when: true
 
 - name: Add the Traefik route for /storageadmin
