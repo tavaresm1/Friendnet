@@ -9,8 +9,18 @@
   {% else %}<span class="pill">unknown</span>{% endif %}
   &middot; Pangolin site: <code>{{ offer.pangolin_site_id }}</code>
 </p>
+<p>
+  Email to {{ offer.email }}:
+  {% if offer.email_sent_at %}<span class="pill connected">sent {{ offer.email_sent_at[:16] }}</span>
+  {% else %}<span class="pill new">not sent</span>{% endif %}
+  {% if offer.admin_notes %}<br><small style="color:#dc2626">{{ offer.admin_notes }}</small>{% endif %}
+</p>
+<form method="post" action="/storageadmin/admin/{{ offer.id }}/resend_email">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <button type="submit" class="secondary">{{ 'Resend' if offer.email_sent_at else 'Send' }} email to {{ offer.name }}</button>
+</form>
 
-<h2>Send {{ offer.name }} these instructions</h2>
+<h2>What was sent (for reference)</h2>
 <div>{{ snippet | replace("\n", "<br>") | safe }}</div>
 
 <h2>Admin actions</h2>

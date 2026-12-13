@@ -14,6 +14,8 @@ services:
       PANGOLIN_BASE: "http://pangolin:3003/v1"
       STORAGEADMIN_PUBLIC_URL: "https://{{ hub_fqdn }}/storageadmin"
       NTFY_URL: "{{ storageadmin_ntfy_url | default('') }}"
+      RELAY_MAIL_URL: "{{ storageadmin_relay_mail_url }}"
+      RELAY_TOKEN: "{{ relay_token }}"
     volumes:
       - ./data:/data
     deploy:

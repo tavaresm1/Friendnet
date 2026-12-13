@@ -74,3 +74,4 @@ storageadmin_mem_limit: 128m
 # ntfy topics need no pre-creation; subscribe to 'friendnet-storage' on the
 # mon-aws ntfy instance to get push notifications on new offers.
 storageadmin_ntfy_url: "http://100.83.99.80:8080/friendnet-storage"
+storageadmin_relay_mail_url: "https://tav-control.taild4e3f5.ts.net/newuser/relay-mail"

@@ -29,6 +29,8 @@ PANGOLIN_ORG_ID = os.environ.get("PANGOLIN_ORG_ID", "tav-net")
 PANGOLIN_BASE = os.environ.get("PANGOLIN_BASE", "http://pangolin:3003/v1")
 NTFY_URL = os.environ.get("NTFY_URL", "")  # e.g. http://100.83.99.80:8080/tav-secguard or a dedicated topic
 PUBLIC_URL = os.environ.get("STORAGEADMIN_PUBLIC_URL", "https://hub.tavaresm.com/storageadmin")
+RELAY_MAIL_URL = os.environ.get("RELAY_MAIL_URL", "https://tav-control.taild4e3f5.ts.net/newuser/relay-mail")
+RELAY_TOKEN = os.environ.get("RELAY_TOKEN", "")
 
 log = logging.getLogger("storageadmin")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -63,7 +65,8 @@ CREATE TABLE IF NOT EXISTS offers (
     pangolin_site_id TEXT,
     pangolin_newt_id TEXT,
     pangolin_newt_secret TEXT,                    -- shown once on the connect page, then not redisplayed in lists
-    connected_at TEXT
+    connected_at TEXT,
+    email_sent_at TEXT
 );
 """
 
@@ -87,6 +90,9 @@ def init_db():
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
     with closing(sqlite3.connect(DB_PATH)) as db:
         db.executescript(SCHEMA)
+        cols = {row[1] for row in db.execute("PRAGMA table_info(offers)")}
+        if "email_sent_at" not in cols:
+            db.execute("ALTER TABLE offers ADD COLUMN email_sent_at TEXT")
         db.commit()
 
 
@@ -165,6 +171,47 @@ def pangolin_get_site_status(site_id):
     except PangolinError as e:
         log.warning("site status check failed for %s: %s", site_id, e)
         return None
+
+
+# ---------------------------------------------------------------- mail relay
+
+class RelayMailError(Exception):
+    pass
+
+
+def send_connect_email(offer, snippet):
+    """Email the offerer their connect instructions directly, through the
+    relay on tav-control (see tav-web-control's /newuser/relay-mail -
+    friendnet-hub has no other way to send real mail, by design: see the
+    hub's zero-home-LAN-reach threat model in Friendnet IDEAS.md 3.4)."""
+    if not RELAY_TOKEN:
+        raise RelayMailError("RELAY_TOKEN is not configured on this deployment yet.")
+    snippet_html = snippet.replace("\n", "<br>\n")
+    html = (
+        f"<div style='font-family:-apple-system,Segoe UI,Roboto,sans-serif;font-size:15px;"
+        f"line-height:1.55;color:#1f2328;max-width:640px'>"
+        f"<p>Hi {offer['name']},</p>"
+        f"<p>Thanks for offering to host storage on FriendNet! Here's how to connect your "
+        f"{dict(STORAGE_TYPES).get(offer['storage_type'], offer['storage_type'])}:</p>"
+        f"<div style='background:#f6f8fa;border:1px solid #d0d7de;border-radius:8px;"
+        f"padding:14px 16px;margin:14px 0'>{snippet_html}</div>"
+        f"<p>Questions? Just reply to this email.</p>"
+        f"</div>"
+    )
+    text = f"Hi {offer['name']},\n\nThanks for offering to host storage on FriendNet! Instructions:\n\n{snippet}\n"
+    body = json.dumps({"to": offer["email"], "subject": "Connect your FriendNet storage",
+                        "html": html, "text": text}).encode()
+    req = urllib.request.Request(RELAY_MAIL_URL, data=body, method="POST",
+                                  headers={"X-Relay-Token": RELAY_TOKEN, "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            result = json.loads(resp.read())
+    except urllib.error.HTTPError as e:
+        raise RelayMailError(f"relay-mail HTTP {e.code}: {e.read().decode(errors='replace')}")
+    except Exception as e:
+        raise RelayMailError(f"relay-mail unreachable: {e}")
+    if not result.get("ok"):
+        raise RelayMailError(f"relay-mail rejected: {result}")
 
 
 # ---------------------------------------------------------------- install snippets
@@ -311,6 +358,21 @@ def admin_approve(offer_id):
     )
     db.commit()
     notify("FriendNet host provisioned", f"Pangolin site '{site_name}' created for offer #{offer_id}.")
+
+    snippet = install_snippet(offer["storage_type"], newt_id, secret)
+    try:
+        send_connect_email(dict(offer), snippet)
+        db.execute("UPDATE offers SET email_sent_at=? WHERE id=?", (now(), offer_id))
+        db.commit()
+        notify("FriendNet connect email sent", f"Sent connect instructions to {offer['email']} for offer #{offer_id}.")
+    except RelayMailError as e:
+        log.exception("send_connect_email failed")
+        db.execute("UPDATE offers SET admin_notes=?, updated_at=? WHERE id=?",
+                   (f"Site provisioned but the email failed to send: {e}", now(), offer_id))
+        db.commit()
+        notify("FriendNet connect email FAILED",
+               f"Offer #{offer_id} ({offer['email']}) provisioned but email send failed: {e}")
+
     return redirect(url_for("admin_connect", offer_id=offer_id))
 
 
@@ -335,6 +397,27 @@ def admin_mark_connected(offer_id):
                (now(), now(), offer_id))
     db.commit()
     return redirect(url_for("admin_list"))
+
+
+@app.route("/storageadmin/admin/<int:offer_id>/resend_email", methods=["POST"])
+def admin_resend_email(offer_id):
+    require_admin()
+    check_csrf()
+    db = get_db()
+    offer = db.execute("SELECT * FROM offers WHERE id = ?", (offer_id,)).fetchone()
+    if not offer or not offer["pangolin_newt_id"]:
+        abort(404)
+    snippet = install_snippet(offer["storage_type"], offer["pangolin_newt_id"], offer["pangolin_newt_secret"])
+    try:
+        send_connect_email(dict(offer), snippet)
+        db.execute("UPDATE offers SET email_sent_at=?, admin_notes=NULL, updated_at=? WHERE id=?",
+                   (now(), now(), offer_id))
+        db.commit()
+    except RelayMailError as e:
+        db.execute("UPDATE offers SET admin_notes=?, updated_at=? WHERE id=?",
+                   (f"Resend failed: {e}", now(), offer_id))
+        db.commit()
+    return redirect(url_for("admin_connect", offer_id=offer_id))
 
 
 @app.route("/storageadmin/admin/<int:offer_id>/decline", methods=["POST"])
