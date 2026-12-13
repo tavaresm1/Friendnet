@@ -273,8 +273,6 @@ Verified live end-to-end with a real Pangolin site creation.
 - The **seeker side** (someone asking to receive storage) - not built yet.
 - **Matching** seekers to offers - manual for now by design (small friend
   group), no algorithm needed yet.
-- **Welcome email automation** - admin currently copies the install snippet
-  by hand; mailer.py from tav-newuser could be reused.
 - Pangolin's Integration API key as currently scoped (dashboard-created) has
   createSite/getSite but not deleteSite (confirmed via a live 401) - correct
   least-privilege, but cleanup of mistaken test sites is manual via the
@@ -283,6 +281,15 @@ Verified live end-to-end with a real Pangolin site creation.
   **not** set up the actual SFTP backup target on their box - that's 2.1,
   still unbuilt, and is the real remaining prerequisite before anyone's real
   backups can flow.
+
+**Fixed 2026-12-13:** connect instructions now email automatically on
+approve (was: admin had to copy/paste them to the friend by hand). Routes
+through a new `/newuser/relay-mail` endpoint on tav-control
+(tav-web-control repo) since friendnet-hub has no other way to send real
+mail - it deliberately has zero home-LAN reach (3.4's threat model), so this
+required one narrow, tested Tailscale ACL exception: `tag:friendhub` may
+reach `tag:control:443` ONLY, auth'd separately by its own bearer token
+(`relay_token`, must match on both ends, never in git).
 
 ### 4.2 Friends without Docker (P2)
 **Problem.** JOINING.md assumes an always-on Docker box.
